@@ -27,6 +27,17 @@ class Previous(unittest.TestCase):
         self.state.clear()  # nothing good this time: keep what was known
         self.assertIs(self.state.previous, before)
 
+    def test_old_defaults_are_not_carried_over(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(app, "RESULT_FILE", Path(folder) / "last-run.json"):
+            for version, expected in ((4, 40), (app.APP_VERSION, 15)):
+                self.state.cfg["browser_timeout"] = 15
+                with mock.patch.object(app, "APP_VERSION", version):
+                    self.state.save()
+                restored = app.State()
+                restored.restore()
+                self.assertEqual(restored.cfg["browser_timeout"], expected)
+
     def test_restored_rows_are_old_until_tested_again(self):
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(app, "RESULT_FILE", Path(folder) / "last-run.json"):

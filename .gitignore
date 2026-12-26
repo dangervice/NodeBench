@@ -15,5 +15,6 @@
 !/store.py
 !/windows_job.py
 !/test_app.py
+!/test_browser.py
 !/test_nodebench.py
 !/test_protocols.py

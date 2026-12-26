@@ -109,10 +109,10 @@ td.acts button{padding:4px 9px;font-size:12px;margin-left:4px}
       <label>复用多少分钟内的结果<input name="reuse_minutes" type="number" value="30" min="0" max="10080"></label>
       <label>第一轮超时（秒）<input name="timeout" type="number" value="5" min="1" max="60"></label>
       <label>第二轮超时（秒）<input name="retry_timeout" type="number" value="7" min="1" max="90"></label>
-      <label>浏览器超时（秒）<input name="browser_timeout" type="number" value="15" min="1" max="90"></label>
+      <label>浏览器超时（秒）<input name="browser_timeout" type="number" value="40" min="1" max="90"></label>
       <label>入口并发<input name="tcp_workers" type="number" value="200" min="50" max="500"></label>
       <label>代理快测并发<input name="workers" type="number" value="30" min="1" max="64"></label>
-      <label>浏览器并发<input name="browsers" type="number" value="2" min="1" max="4"></label>
+      <label>浏览器并发<input name="browsers" type="number" value="4" min="1" max="4"></label>
       <label>节点名称或地址包含<input name="filter" placeholder="全部"></label>
       <label>页面关键词（完整模式）<input name="keyword" placeholder="自动判断"></label>
       <label>本地网络标识<input name="network" placeholder="例如 家庭宽带"></label>
@@ -169,7 +169,7 @@ const TABS=[
  ['fail','不通',r=>FAIL.includes(r.state)],
  ['other','其他',r=>['不支持','已停止','网络中断'].includes(r.state)],
 ];
-const PAGE=100, rows=new Map();
+const SLOW=15000, PAGE=100, rows=new Map();
 let tab='good', page=0, since=-1, generation=0, info={}, running=false, clock=0, mode='full', long=[], today='', sort=null, filled=false, previous={};
 const when=ts=>ts?new Date(ts*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 // Good results of the run before stay visible until the same node has a new result.
@@ -328,6 +328,7 @@ function runRow(r){
  const cls=GOOD.includes(r.state)||REACH.includes(r.state)?'good':UNSURE.includes(r.state)?'warn':FAIL.includes(r.state)?'bad':'';
  const why=[r.reason,r.excerpt].filter(Boolean).join(' · ');
  const state=el('td',{},el('span',{className:'pill '+cls,textContent:r.state}));
+ if(GOOD.includes(r.state)&&r.ms>SLOW)state.append(' ',el('span',{className:'pill warn',textContent:'较慢',title:'能用，但第一次打开这个网站超过 '+SLOW/1000+' 秒'}));
  if(why)state.append(el('small',{style:'display:block',textContent:why}));
  if(r.old)state.append(el('small',{style:'display:block',textContent:'以前的结果'}));
  return el('tr',{className:r.old?'old':''},el('td',{},star(r,r.tracked)),nameCell(r),el('td',{},strip(r)),state,
@@ -395,7 +396,7 @@ async function refresh(){
  if(!filled&&!d.running&&tab==='good'){const first=TABS.find(([id,,test])=>test&&['good','reach','check'].includes(id)&&[...rows.values()].some(test));if(first)tab=first[0]}
  filled=true;
  if(d.error)$('#msg').textContent=d.error;
- if(!(d.app>=4)){$('#msg').textContent='程序还是旧版在运行：请关掉它，重新双击 start.cmd，再刷新本页。';$('#start').disabled=$('#tracked').disabled=true;return}
+ if(!(d.app>=5)){$('#msg').textContent='程序还是旧版在运行：请关掉它，重新双击 start.cmd，再刷新本页。';$('#start').disabled=$('#tracked').disabled=true;return}
  $('#start').disabled=$('#tracked').disabled=running;$('#stop').disabled=!running;
  if(was&&!running)await loadLong();
  if(d.full||d.rows.length||running||was)draw();

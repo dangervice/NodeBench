@@ -28,6 +28,7 @@ from share import share_link
 BATCH_SIZE = 50
 FIRST_PICK = BATCH_SIZE // 2
 ACTIVE_CORES = 4
+QUICK_PATIENCE = 5  # extra seconds for the proxy test in round 2: a new connection takes many round trips
 RECHECK_GAP = 60  # seconds between the first page and the recheck
 RECHECK_GAP_SINGLE = 10
 PREPARATION = ("整理历史记录", "检查本机网络", "检查内核设置", "读取节点列表")
@@ -241,6 +242,7 @@ def v2rayn_dns_problem(workdir):
 def curl(port, cfg, timeout):
     cmd = ["curl.exe", "-q", "--silent", "--location", "--max-redirs", "5", "--noproxy", "",
            "--proxy", f"http://127.0.0.1:{port}", "--proto", "=http,https", "--max-time", str(timeout),
+           "-H", "Accept-Encoding: gzip",  # The body is thrown away: do not let it fill the line.
            "-o", os.devnull, "-w", "%{http_code} %{time_total} %{url_effective}", cfg["url"]]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf8", errors="replace",
@@ -533,7 +535,7 @@ class Engine:
             try:
                 port = core.ports[0]
                 refused = item.row.get("refused")
-                code, status, _, final = curl(port, self.cfg, self.cfg["retry_timeout"])
+                code, status, _, final = curl(port, self.cfg, self.cfg["browser_timeout"])
                 if code:
                     self.finish(item, "不稳定", "第一次能打开，复验时连不上或太慢", ms=None)
                     return
@@ -595,7 +597,7 @@ class Engine:
                 if group is None:
                     return
                 try:
-                    self.quick_group(group, round_no, timeout)
+                    self.quick_group(group, round_no, timeout + (QUICK_PATIENCE if round_no == 2 else 0))
                 except Exception as exc:
                     failures.append(exc)
         consumers = [threading.Thread(target=consume, daemon=True) for _ in range(ACTIVE_CORES)]
@@ -630,6 +632,9 @@ class Engine:
         rechecking = rechecks.submit(self.recheck_loop)
         try:
             self.prepare(4)
+            if self.cfg["mode"] == "full" and self.cfg["scope"] != "ids":
+                import browser
+                self.browser_jobs.append(self.browser_pool.submit(browser.prepare, self.cfg))
             items = self.load(db)
             if not self.known:
                 self.error = "没有匹配的节点"

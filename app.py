@@ -29,13 +29,13 @@ from windows_job import Job
 
 PORT = int(os.environ.get("NODEBENCH_PORT", 8765))
 ORIGIN = f"http://127.0.0.1:{PORT}"
-APP_VERSION = 4  # index.html asks for a restart if the running program is older.
+APP_VERSION = 5  # index.html asks for a restart if the running program is older.
 RESULT_FILE = HERE / "last-run.json"
 LOG_FILE = HERE / "nodebench.log"
 IDLE_EXIT = int(os.environ.get("NODEBENCH_IDLE", 600))  # Seconds without any request from the page.
 SHOWN_BEFORE = ("可用", "能连通")  # Results worth showing until a new test has replaced them.
 LIMITS = dict(workers=(30, 1, 64), tcp_workers=(200, 50, 500), timeout=(5, 1, 60), retry_timeout=(7, 1, 90),
-              browser_timeout=(15, 1, 90), browsers=(2, 1, 4), reuse_minutes=(30, 0, 10080))
+              browser_timeout=(40, 1, 90), browsers=(4, 1, 4), reuse_minutes=(30, 0, 10080))
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 4_000_000
 
@@ -75,7 +75,7 @@ class State:
             return
         temporary = RESULT_FILE.with_suffix(".tmp")
         payload = dict(rows=list(self.rows.values()), links=self.links, info=self.info, error=self.error, cfg=self.cfg,
-                       previous=self.previous)
+                       previous=self.previous, app=APP_VERSION)
         try:
             temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf8")
             temporary.replace(RESULT_FILE)
@@ -89,6 +89,10 @@ class State:
             self.links, self.info = payload["links"], payload["info"]
             self.error, self.cfg = payload["error"], payload["cfg"]
             self.previous = payload.get("previous") or {}
+            if payload.get("app", 0) < 5:  # The old defaults rejected working nodes; do not carry them over.
+                for key, old in (("browser_timeout", 15), ("browsers", 2)):
+                    if self.cfg.get(key) == old:
+                        self.cfg[key] = LIMITS[key][0]
         except (OSError, ValueError, KeyError):
             return
         rows = [{**r, "old": True} for r in rows]  # Until tested again; a new row has no such mark.

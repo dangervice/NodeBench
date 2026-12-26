@@ -1,7 +1,14 @@
-"""Page check in a real browser. Every pool thread owns one Edge instance."""
+"""Page check in a real browser. Every pool thread owns one Edge instance.
+
+Each node gets a clean browser profile, but scripts, styles and fonts are shared between nodes, as they are in
+the browser people really use. Without that every node had to download megabytes of them again (YouTube: 32 s
+instead of 4 s), and working nodes were rejected as too slow. The page itself always comes through the node.
+"""
+import re
 import sys
 import threading
 import time
+from urllib.request import getproxies
 
 from nodes import HERE, same_site
 
@@ -32,6 +39,40 @@ EXCERPT = "() => (document.body?.innerText || '').slice(0, 160)"
 REFUSED = (401, 403, 429)  # The site answered, but does not want this browser.
 DEAD = ("ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_REFUSED",
         "ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED")
+
+
+class SharedFiles:
+    """Files the site itself allows to be cached, kept for the length of one run."""
+    KINDS = ("script", "stylesheet", "font")
+    LIMIT = 200_000_000
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.files, self.size = {}, 0
+
+    def allowed(self, headers):
+        rule = headers.get("cache-control", "").lower()
+        age = re.search(r"max-age=(\d+)", rule)
+        return bool(age and int(age[1]) >= 3600) and not re.search(r"no-store|no-cache|private", rule)
+
+    def keep(self, request):
+        if request.method != "GET" or request.resource_type not in self.KINDS or request.url in self.files:
+            return
+        try:
+            response = request.response()
+            if response is None or response.status != 200 or not self.allowed(response.headers):
+                return
+            body = response.body()
+        except Exception:
+            return  # The page was closed meanwhile; another node will bring this file.
+        headers = {k: v for k, v in response.headers.items() if k not in ("content-encoding", "content-length")}
+        with self.lock:
+            if request.url not in self.files and self.size + len(body) <= self.LIMIT:
+                self.files[request.url] = dict(status=200, headers=headers, body=body)
+                self.size += len(body)
+
+
+shared = SharedFiles()
 
 
 def get_browser():
@@ -73,34 +114,78 @@ def close_all(pool, size):
             print(f"browser close: {exc}", file=sys.stderr)
 
 
-def render(proxy, cfg):
-    from playwright.sync_api import Error, TimeoutError as BrowserTimeout
-    keyword, budget = cfg["keyword"], cfg["browser_timeout"]
-    found = {}
-    with get_browser().new_context(proxy={"server": proxy}) as context:
-        page = context.new_page()
-        start = time.monotonic()
+def prepare(cfg):
+    """Fetch the shared files over the connection this computer already uses, before the first node needs them."""
+    proxy = getproxies().get("http")
+    if proxy:
         try:
-            resp = page.goto(cfg["url"], wait_until="domcontentloaded", timeout=budget * 1000)
-            found = dict(browser_http=resp.status if resp else None, title=page.title()[:160])
-            if not resp or resp.status >= 400:
-                return dict(state="待复核", reason="目标响应异常",
-                            refused=bool(resp and resp.status in REFUSED), **found)
-            if not same_site(cfg["url"], page.url):
-                return dict(state="待复核", reason="跳转到其他主机", **found)
-            remaining = max(1, int((budget - (time.monotonic() - start)) * 1000))
-            try:
-                verdict = page.evaluate(CLASSIFY, keyword) or page.wait_for_function(
-                    CLASSIFY, arg=keyword, timeout=remaining, polling=100).json_value()
-            except BrowserTimeout:
-                reason = "预期内容未出现" if keyword else "页面未渲染可见内容"
-                return dict(state="待复核", reason=reason, excerpt=page.evaluate(EXCERPT), **found)
-            if verdict == "challenge":
-                return dict(state="待复核", reason="疑似验证页或拦截页", refused=True, excerpt=page.evaluate(EXCERPT), **found)
-            return dict(state="可用", ms=round((time.monotonic() - start) * 1000), **found)
+            open_page(proxy, cfg, cfg["browser_timeout"])
+        except Exception as exc:
+            print(f"shared files: {exc}", file=sys.stderr)  # Only an optimisation: the nodes can fetch them too.
+
+
+def render(proxy, cfg):
+    known = len(shared.files)
+    result, late, missing = open_page(proxy, cfg, cfg["browser_timeout"])
+    if late and missing and len(shared.files) > known:
+        # It spent its time on files every visitor has already. Those are here now, so judge the node itself.
+        result = open_page(proxy, cfg, cfg["browser_timeout"])[0]
+    return result
+
+
+def open_page(proxy, cfg, budget):
+    """Return (result, whether it ran out of time, how many shareable files were not at hand)."""
+    missing = 0
+
+    def serve(route):
+        nonlocal missing
+        request = route.request
+        known = shared.files.get(request.url) if request.method == "GET" else None
+        if known:
+            route.fulfill(**known)
+            return
+        missing += request.resource_type in shared.KINDS
+        route.continue_()
+    with get_browser().new_context(proxy={"server": proxy}, service_workers="block") as context:
+        context.route("**/*", serve)
+        context.on("requestfinished", shared.keep)
+        result = check_page(context, cfg, budget)
+        try:
+            context.unroute_all(behavior="ignoreErrors")
+        except Exception:
+            pass  # A crashed page needs no cleaning up; the result stands.
+    late = result.pop("late", False)
+    return result, late, missing
+
+
+def check_page(context, cfg, budget):
+    from playwright.sync_api import Error, TimeoutError as BrowserTimeout
+    keyword, found, answered = cfg["keyword"], {}, []
+    page = context.new_page()
+    page.on("response", lambda r: answered.append(r.status) if r.request.is_navigation_request() else None)
+    start = time.monotonic()
+    try:
+        resp = page.goto(cfg["url"], wait_until="domcontentloaded", timeout=budget * 1000)
+        found = dict(browser_http=resp.status if resp else None, title=page.title()[:160])
+        if not resp or resp.status >= 400:
+            return dict(state="待复核", reason="目标响应异常",
+                        refused=bool(resp and resp.status in REFUSED), **found)
+        if not same_site(cfg["url"], page.url):
+            return dict(state="待复核", reason="跳转到其他主机", **found)
+        remaining = max(1, int((budget - (time.monotonic() - start)) * 1000))
+        try:
+            verdict = page.evaluate(CLASSIFY, keyword) or page.wait_for_function(
+                CLASSIFY, arg=keyword, timeout=remaining, polling=100).json_value()
         except BrowserTimeout:
-            return dict(state="待复核", reason=f"浏览器打开超过 {budget} 秒", **found)
-        except Error as exc:
-            message = str(exc).splitlines()[0][:200]
-            return dict(state="不通" if any(code in message for code in DEAD) else "待复核",
-                        reason=message, refused="ERR_HTTP_RESPONSE_CODE_FAILURE" in message, **found)
+            reason = "预期内容未出现" if keyword else "页面未渲染可见内容"
+            return dict(state="待复核", reason=reason, late=True, excerpt=page.evaluate(EXCERPT), **found)
+        if verdict == "challenge":
+            return dict(state="待复核", reason="疑似验证页或拦截页", refused=True, excerpt=page.evaluate(EXCERPT), **found)
+        return dict(state="可用", ms=round((time.monotonic() - start) * 1000), **found)
+    except BrowserTimeout:
+        reason = "网页已有回应，但" if 200 in answered else ""
+        return dict(state="待复核", reason=f"{reason}浏览器打开超过 {budget} 秒", late=True, **found)
+    except Error as exc:
+        message = str(exc).splitlines()[0][:200]
+        return dict(state="不通" if any(code in message for code in DEAD) else "待复核",
+                    reason=message, refused="ERR_HTTP_RESPONSE_CODE_FAILURE" in message, **found)
