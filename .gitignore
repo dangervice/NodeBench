@@ -1,0 +1,18 @@
+# Allow list: results, databases, logs and run folders contain node credentials.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/requirements.txt
+!/start.cmd
+!/index.html
+!/app.py
+!/browser.py
+!/engine.py
+!/nodes.py
+!/share.py
+!/store.py
+!/windows_job.py
+!/test_app.py
+!/test_nodebench.py
+!/test_protocols.py
