@@ -118,3 +118,7 @@ python -B -m unittest test_app test_nodebench test_protocols
 | `share.py` | 生成分享链接 |
 | `store.py` | 结果保存、长期评级 |
 | `index.html` | 界面 |
+
+## 许可证
+
+[MIT](LICENSE)：可以自由使用、修改和分发，保留版权声明即可；软件按原样提供，不作任何担保。
