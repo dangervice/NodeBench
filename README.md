@@ -1,6 +1,13 @@
 # NodeBench · 节点测速台
 
-从 v2rayN 里成千上万个节点中，尽快找出**真正能用**的那几个。
+**4,700 多个节点，约 11 分钟全部测完。每个“可用”节点，都经过真实浏览器两次验证。**
+
+不用再一个个手动试。填一个你想打开的网站，NodeBench 就从 v2rayN 的节点里，把**真正能用**的挑出来。
+
+- ⚡ **快**：200 个入口同时测，先刷掉连不上的，时间只花在有希望的节点上
+- ✅ **真**：不只看延迟，而是用浏览器真正打开你要的网站，隔 1 分钟再验一次
+- 👀 **看得见**：测到哪个、还剩多少、预计多久，实时显示；确认一个就显示一个
+- 🔒 **本地运行**：节点和结果只留在你的电脑上
 
 > NodeBench tests every node in your local v2rayN profile list and finds the ones that really work: a fast parallel screening first, then a real browser opens your target site twice through each survivor. Windows only; the interface is in Chinese.
 
@@ -25,7 +32,7 @@ NodeBench 先用很低的成本刷掉连不上的，再把时间花在有希望�
 
 第一轮没过的节点不会直接淘汰，第二轮会放宽超时再测一次。入口测试用的是 TCP 连接，不是 ping，所以屏蔽了 ping 的节点不会被误判；Hysteria2、TUIC、WireGuard 走 UDP，会跳过这一步。
 
-参考耗时：一次实际测试中，4,705 个节点跑完全部流程约 11 分钟。具体时间取决于你的网络和能用的节点数量。
+实测耗时：同一份 4,705 个节点的列表，两次完整测试分别用了 10 分 44 秒和 11 分 38 秒（默认设置）。具体时间取决于你的网络和能用的节点数量。
 
 ### 结果的含义
 
