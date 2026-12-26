@@ -121,4 +121,12 @@ python -B -m unittest test_app test_nodebench test_protocols
 
 ## 许可证
 
-[MIT](LICENSE)：可以自由使用、修改和分发，保留版权声明即可；软件按原样提供，不作任何担保。
+采用 [PolyForm Noncommercial 1.0.0](LICENSE)，**禁止商业使用**：
+
+- 个人学习、研究、兴趣项目等非商业用途，可以免费使用、修改和分发，但必须附上许可证和版权声明。
+- 商业用途需要另外取得授权，请在 [Issues](https://github.com/dangervice/NodeBench/issues) 联系作者。
+- 软件按原样提供，不作任何担保。
+
+以上是简要说明，以 [LICENSE](LICENSE) 原文为准。
+
+> Source-available for noncommercial use only. Commercial use requires a separate license; please open an issue.
