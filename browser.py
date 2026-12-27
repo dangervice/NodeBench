@@ -5,6 +5,7 @@ the browser people really use. Without that every node had to download megabytes
 instead of 4 s), and working nodes were rejected as too slow. The page itself always comes through the node.
 """
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ from nodes import HERE, same_site
 
 sys.path.insert(0, str(HERE / "vendor"))
 local = threading.local()
+STUCK_AFTER = 20  # Seconds past its budget before a page is considered frozen.
 
 CLASSIFY = r"""keyword => {
     const normalize = text => text.replace(/\s+/gu, ' ').trim().toLowerCase();
@@ -78,7 +80,9 @@ shared = SharedFiles()
 def get_browser():
     from playwright.sync_api import sync_playwright
     if getattr(local, "driver", None) is None:
-        local.driver = sync_playwright().start()
+        manager = sync_playwright()
+        local.driver = manager.start()
+        local.pid = manager._client._transport._proc.pid
         local.browser = None
     if local.browser is None or not local.browser.is_connected():
         local.browser = local.driver.chromium.launch(
@@ -134,7 +138,39 @@ def render(proxy, cfg):
 
 
 def open_page(proxy, cfg, budget):
-    """Return (result, whether it ran out of time, how many shareable files were not at hand)."""
+    """Return (result, whether it ran out of time, how many shareable files were not at hand).
+
+    Reading from a frozen page has no time limit of its own and would hold up the whole run for ever, so the
+    browser is ended from outside, and the page gets one more try in a new one.
+    """
+    for _ in range(2):
+        get_browser()
+        pid, fired = local.pid, threading.Event()
+
+        def end():
+            fired.set()
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        watchdog = threading.Timer(budget + STUCK_AFTER, end)
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            result = load_page(proxy, cfg, budget)
+        except Exception:
+            if not fired.is_set():
+                raise
+        finally:
+            watchdog.cancel()
+        if not fired.is_set():
+            return result
+        try:
+            close()
+        except Exception:
+            pass  # It is gone already.
+    return dict(state="待复核", reason="网页让浏览器卡死了"), False, 0
+
+
+def load_page(proxy, cfg, budget):
     missing = 0
 
     def serve(route):

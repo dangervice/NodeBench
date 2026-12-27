@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from collections import Counter
+from unittest import mock
 
 import browser
 
@@ -46,6 +47,30 @@ class SharedFiles(unittest.TestCase):
         scripts, pages = asked["big.js"], asked[""]
         self.assertEqual(browser.render(proxy, cfg)["state"], "可用")
         self.assertEqual((asked["big.js"], asked[""]), (scripts, pages + 1))  # the page itself is never reused
+
+    def test_frozen_page_does_not_stop_the_run(self):
+        frozen = b"<html><title>t</title><body><script>setTimeout(() => { while (true); }, 0)</script></body></html>"
+
+        class Proxy(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = frozen if "frozen" in self.path else b"<html><body>hello</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args): pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(browser.close)
+        proxy, cfg = f"http://127.0.0.1:{server.server_port}", dict(keyword="", browser_timeout=3)
+        with mock.patch.object(browser, "STUCK_AFTER", 3):
+            result = browser.render(proxy, dict(cfg, url="http://site.test/frozen"))
+            self.assertEqual((result["state"], result["reason"]), ("待复核", "网页让浏览器卡死了"))
+            self.assertEqual(browser.render(proxy, dict(cfg, url="http://site.test/fine"))["state"], "可用")
 
     def test_only_files_the_site_lets_us_keep(self):
         allowed = browser.shared.allowed

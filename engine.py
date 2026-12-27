@@ -187,6 +187,17 @@ def singbox_config(outbounds, ports):
     }
 
 
+def flat(out):
+    """Xray 26.12 refuses the nested "vnext"/"servers" form. Saved nodes and node ids keep it, so convert here."""
+    settings = dict(out["settings"])
+    for name in ("vnext", "servers"):
+        if name in settings:
+            server = dict(settings.pop(name)[0])
+            user = server.pop("users", [{}])[0]
+            settings.update(server, **user)
+    return {**out, "settings": settings}
+
+
 def core_config(outbounds, ports):
     if uses_singbox(outbounds[0]):
         return singbox_config(outbounds, ports)
@@ -194,7 +205,7 @@ def core_config(outbounds, ports):
         "log": {"loglevel": "error"},
         "inbounds": [{"tag": f"i{k}", "listen": "127.0.0.1", "port": port, "protocol": "http"}
                      for k, port in enumerate(ports)],
-        "outbounds": [{**out, "tag": f"o{k}"} for k, out in enumerate(outbounds)],
+        "outbounds": [{**flat(out), "tag": f"o{k}"} for k, out in enumerate(outbounds)],
         "routing": {"rules": [{"type": "field", "inboundTag": [f"i{k}"], "outboundTag": f"o{k}"}
                               for k in range(len(ports))]},
     }
@@ -334,7 +345,7 @@ class Engine:
         words = cfg["filter"].casefold()
         items, entries = [], []
 
-        def add(key, node_key, name, address, port, out, link, reason):
+        def add(key, node_key, name, address, port, out, link, reason, saved=False):
             if key in self.known:
                 return
             if words not in f"{name} {address}".casefold():
@@ -346,18 +357,19 @@ class Engine:
             self.known.add(key)
             row = dict(id=key, node_key=node_key, name=name, address=address, port=port, target=cfg["url"],
                        network=cfg["network"], state="等待入口快测", reason=None,
-                       tracked=node_key in favorites, udp=bool(out and is_udp(out)))
+                       tracked=node_key in favorites, saved=saved, udp=bool(out and is_udp(out)))
             if reason is not None:
                 row.update(state="不支持", reason=reason)
             old = cached.get(key)
             if old and reason is None:
-                row = {**old, "name": name, "tracked": node_key in favorites, "reused": True}
+                row = {**old, "name": name, "tracked": node_key in favorites, "saved": saved, "reused": True}
             item = Item(out, row, link)
             with self.lock:
                 self.dirty[key] = row
                 if link:
                     self.links[key] = link
                 self.info["reused"] += bool(old and reason is None)
+                self.info["saved"] = self.info.get("saved", 0) + saved
             if reason is None and not old:
                 items.append((0 if node_key in favorites else 1 if node_key in recent else 2, item))
 
@@ -373,6 +385,7 @@ class Engine:
                 entries.append((key, node_key, n["remarks"], n["address"], n["port"], link, out))
             add(key, node_key, n["remarks"], n["address"], n["port"], out, link, reason)
         store.record_nodes(db, entries)
+        store.record_groups(db, source)
         # Proven and explicitly chosen nodes are tested even if a subscription has dropped them.
         present = {e[1] for e in entries}
         saved = store.stored_nodes(db, (favorites | recent) - present)
@@ -381,7 +394,7 @@ class Engine:
             saved += db.execute(f"SELECT * FROM nodes WHERE config_key IN ({marks})", list(wanted)).fetchall()
         for r in saved:
             add(r["config_key"], r["node_key"], r["name"], r["address"], r["port"],
-                json.loads(r["outbound"]), r["link"], None)
+                json.loads(r["outbound"]), r["link"], None, saved=r["node_key"] not in present)
         with self.lock:
             self.info["added"] = len(self.known) - self.info["unique"] if self.info["unique"] else 0
             self.info.update(raw=len(source), unique=len(self.known))

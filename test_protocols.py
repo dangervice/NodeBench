@@ -94,6 +94,18 @@ class Protocols(unittest.TestCase):
                 process.kill()
                 process.communicate()
 
+    def test_xray_accepts_every_protocol(self):
+        profile = dict(BASE, port=443, network="raw", id=UUID, alterid=0, flow="", requesthost="", path="", headertype="",
+                       spiderx="", finalmask="", echconfiglist="", cert="", certsha="", verifypeercertbyname="")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            for kind, security in ((1, "auto"), (3, "aes-128-gcm"), (5, "none"), (6, "")):
+                tls = "" if kind == 3 else "tls"
+                out = nodes.outbound(dict(profile, configtype=kind, security=security, streamsecurity=tls,
+                                          password=UUID))
+                with self.subTest(type=kind):
+                    self.assertIsNone(engine.config_error(out, folder))
+                    self.assertEqual(engine.flat(out)["settings"]["address"], "127.0.0.1")
+
     def test_port_ranges(self):
         self.assertEqual(nodes.port_ranges("443, 5000-6000"), ["443:443", "5000:6000"])
         with self.assertRaises(ValueError):

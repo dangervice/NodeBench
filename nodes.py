@@ -24,6 +24,20 @@ def snapshot(path=DATABASE):
         db.close()
 
 
+def subscriptions(source, path=DATABASE):
+    """{node identity: names of the v2rayN subscription groups that contain it}"""
+    db = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)
+    try:
+        names = dict(db.execute("SELECT id, remarks FROM SubItem"))
+    finally:
+        db.close()
+    found = {}
+    for n in source:
+        name = (names.get(n["subid"]) or "未命名订阅") if n["subid"] else "手动添加"
+        found.setdefault(identity(n), {})[name] = None  # a dict keeps v2rayN's order
+    return {key: "、".join(group) for key, group in found.items()}
+
+
 def same_site(first, second):
     hosts = [(urlsplit(url).hostname or "").removeprefix("www.") for url in (first, second)]
     return hosts[0] == hosts[1]

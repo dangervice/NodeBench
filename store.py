@@ -6,7 +6,7 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import date
 
-from nodes import HERE, ROOT, identity, snapshot
+from nodes import DATABASE, HERE, ROOT, identity, snapshot, subscriptions
 
 DB_FILE = HERE / "nodebench.db"
 KEEP_DAYS = 90
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS nodes(
   link TEXT, outbound TEXT, first_seen REAL, last_seen REAL);
 CREATE INDEX IF NOT EXISTS nodes_key ON nodes(node_key);
 CREATE TABLE IF NOT EXISTS seen(node_key TEXT PRIMARY KEY, first_seen REAL);
+CREATE TABLE IF NOT EXISTS groups(node_key TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS favorites(node_key TEXT PRIMARY KEY, state INTEGER, changed REAL);
 CREATE TABLE IF NOT EXISTS results(
   config_key TEXT, node_key TEXT, target TEXT, keyword TEXT, network TEXT, ts REAL, day TEXT,
@@ -57,21 +58,33 @@ def prune(db):
 
 
 def import_backups(db):
-    """Use v2rayN database backups once, only as evidence of when a node was first seen."""
-    done = set(get_meta(db, "backups", []))
-    for path in sorted((ROOT / "guiConfigs/backups").glob("*.db")):
+    """Use v2rayN database backups once, to learn when a node was first seen and which subscription it came from."""
+    done = set(get_meta(db, "backups_read", []))
+    for path in sorted((ROOT / "guiConfigs/backups").glob("*.db"), key=lambda p: -p.stat().st_mtime):  # newest first
         if path.name in done:
             continue
         try:
-            keys = {identity(n) for n in snapshot(path)}
+            source = snapshot(path)
+            keys, groups = {identity(n) for n in source}, subscriptions(source, path)
         except (sqlite3.Error, KeyError):
             continue
         stamp = path.stat().st_mtime
         with db:
             db.executemany("""INSERT INTO seen VALUES(?,?) ON CONFLICT(node_key)
                 DO UPDATE SET first_seen=min(first_seen, excluded.first_seen)""", [(k, stamp) for k in keys])
+            db.executemany("INSERT OR IGNORE INTO groups VALUES(?,?)", groups.items())
         done.add(path.name)
-        set_meta(db, "backups", sorted(done))
+        set_meta(db, "backups_read", sorted(done))
+
+
+def record_groups(db, source):
+    """Remember where every node comes from, so it is still known after the subscription drops the node."""
+    with db:
+        db.executemany("INSERT OR REPLACE INTO groups VALUES(?,?)", subscriptions(source, DATABASE).items())
+
+
+def groups(db):
+    return dict(db.execute("SELECT node_key, name FROM groups").fetchall())
 
 
 def record_nodes(db, entries):
@@ -182,11 +195,15 @@ def tracked(db):
     return result
 
 
+PROVEN_DAYS = 3  # A node that worked on this many days stays worth a try even after it went down.
+
+
 def candidates(db):
-    """(favorite node keys, other node keys that recently worked), used to test them first."""
+    """(favorite node keys, other node keys that recently or often worked), used to test them first."""
     listing = tracked(db)
     return ({x["node_key"] for x in listing if x["favorite"]},
-            {x["node_key"] for x in listing if not x["favorite"] and x["level"] in ("长期稳定", "观察中", "新节点")})
+            {x["node_key"] for x in listing if not x["favorite"] and
+             (x["level"] in ("长期稳定", "观察中", "新节点") or x["good_days"] >= PROVEN_DAYS)})
 
 
 def stored_nodes(db, node_keys):

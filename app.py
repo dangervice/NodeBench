@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file
 
 import store
 from engine import FINAL_STATES
-from nodes import HERE
+from nodes import HERE, snapshot
 from windows_job import Job
 
 PORT = int(os.environ.get("NODEBENCH_PORT", 8765))
@@ -285,6 +286,17 @@ def favorite():
     return jsonify(ok=True)
 
 
+@app.get("/groups")
+def get_groups():
+    """Subscription names, read again each time because v2rayN may have updated or renamed them."""
+    with store.open_store() as db:
+        try:
+            store.record_groups(db, snapshot())
+        except sqlite3.Error:
+            pass  # v2rayN is busy writing: the names known so far will do.
+        return jsonify(store.groups(db))
+
+
 @app.post("/daily")
 def set_daily():
     with store.open_store() as db:
@@ -318,7 +330,10 @@ def export():
     data.sort(key=lambda r: (r.get("ms") is None, r.get("ms") or r.get("quick") or 0))
     if request.args.get("format") == "csv":
         buf = io.StringIO()
-        fields = ["name", "address", "port", "id", "state", "tcp_ms", "quick", "ms", "http", "browser_http",
+        with store.open_store() as db:
+            names = store.groups(db)
+        data = [{**r, "subscription": names.get(r["node_key"], "")} for r in data]
+        fields = ["name", "subscription", "address", "port", "id", "state", "tcp_ms", "quick", "ms", "http", "browser_http",
                   "target", "network"]
         writer = csv.DictWriter(buf, fields, extrasaction="ignore")
         writer.writeheader()

@@ -1,4 +1,5 @@
 """Offline checks: python -B -m unittest test_nodebench"""
+import sqlite3
 import tempfile
 import threading
 import time
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import engine
+import nodes
 import store
 from engine import Engine, Item
 
@@ -87,6 +89,37 @@ class Store(unittest.TestCase):
             store.record_nodes(self.db, [(f"c{n}", "same", str(n), "h", 1, "link", {"n": n})])
             store.record_results(self.db, CFG, [dict(id=f"c{n}", node_key="same", state=state, tested_at=stamp)])
         self.assertEqual([r["config_key"] for r in store.stored_nodes(self.db, {"same"})], ["c1"])
+
+    def test_proven_nodes_are_retried_after_they_went_down(self):
+        now = time.time()
+        for n, pattern in ((1, "111000"), (2, "100000")):
+            for k, c in enumerate(pattern):
+                self.add(n, "可用" if c == "1" else "不通", now - (len(pattern) - k) * 86400)
+        self.assertEqual({x["level"] for x in store.tracked(self.db)}, {"已衰退"})
+        self.assertEqual(store.candidates(self.db), (set(), {"k1"}))
+
+    def test_node_missing_from_the_subscription_is_tested_and_marked(self):
+        self.add(1, "可用", time.time() - 86400)
+        eng = Engine({**CFG, "reuse_minutes": 0}, lambda payload: None)
+        with mock.patch.object(engine, "snapshot", lambda: []), mock.patch.object(store, "subscriptions", lambda *a: {}):
+            items = eng.load(self.db)
+        self.assertEqual([(i.row["id"], i.row["saved"]) for i in items], [("c1", True)])
+        self.assertEqual(eng.info["saved"], 1)
+
+    def test_subscription_names_survive_removal(self):
+        path = Path(self.folder.name) / "v2rayn.db"
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE SubItem(id, remarks)")
+        db.execute("INSERT INTO SubItem VALUES('a', 'A'), ('b', 'B')")
+        db.commit()
+        db.close()
+        node = dict(configtype=5, address="h", port=1, id="u")
+        source = [dict(node, subid="a"), dict(node, subid="b"), dict(node, address="i", subid="")]
+        first, second = nodes.identity(source[0]), nodes.identity(source[2])
+        with mock.patch.object(store, "DATABASE", path):
+            store.record_groups(self.db, source)
+            store.record_groups(self.db, [])
+        self.assertEqual(store.groups(self.db), {first: "A、B", second: "手动添加"})
 
     def test_uncertain_results_do_not_count(self):
         now = time.time()

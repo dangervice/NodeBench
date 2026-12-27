@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>节点测速台</title>
 <style>
-:root{--bg:#f4f6f4;--card:#fff;--ink:#17231c;--soft:#5b6b62;--line:#dde4df;--main:#1c6b46;--main-ink:#fff;--tint:#e4f1ea;--good:#1f8a57;--warn:#a96a00;--bad:#b9402f;--idle:#dfe5e1;--s-good:#1f8a57;--s-reach:#7cc4a0;--s-warn:#c98500;--s-busy:#2a78d6;--s-bad:#b9402f;--s-retry:#9aa69f;--s-other:#6d7a72;--s-idle:var(--idle)}
-@media(prefers-color-scheme:dark){:root{--bg:#121714;--card:#1b221e;--ink:#e6ede8;--soft:#9aaba1;--line:#2e3832;--main:#3fae78;--main-ink:#08130d;--tint:#20352a;--good:#4cc48a;--warn:#e0a848;--bad:#ec7f6e;--idle:#333d37;--s-good:#2f9e6c;--s-reach:#8fd0b0;--s-warn:#c98500;--s-busy:#3987e5;--s-bad:#d95f4e;--s-retry:#6f7d75;--s-other:#93a199}}
+:root{--bg:#f4f6f4;--card:#fff;--ink:#17231c;--soft:#5b6b62;--line:#dde4df;--main:#1c6b46;--main-ink:#fff;--tint:#e4f1ea;--good:#1f8a57;--warn:#a96a00;--bad:#b9402f;--idle:#dfe5e1;--s-good:#1f8a57;--s-reach:#7cc4a0;--s-warn:#c98500;--s-busy:#2a78d6;--s-bad:#b9402f;--s-retry:#9aa69f;--s-other:#6d7a72;--s-idle:var(--idle);--back:#c2570c;--back-tint:#fdebdc;--d1:#dcebfb;--d1-ink:#1b5694;--d2:#8fc0f2;--d2-ink:#0b2d52;--d3:#1d5fa8;--d3-ink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#121714;--card:#1b221e;--ink:#e6ede8;--soft:#9aaba1;--line:#2e3832;--main:#3fae78;--main-ink:#08130d;--tint:#20352a;--good:#4cc48a;--warn:#e0a848;--bad:#ec7f6e;--idle:#333d37;--s-good:#2f9e6c;--s-reach:#8fd0b0;--s-warn:#c98500;--s-busy:#3987e5;--s-bad:#d95f4e;--s-retry:#6f7d75;--s-other:#93a199;--back:#f59a52;--back-tint:#3d2917;--d1:#1d3247;--d1-ink:#a9cdf3;--d2:#2f5f92;--d2-ink:#fff;--d3:#8fc0f2;--d3-ink:#0b2d52}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
 main{max-width:1240px;margin:auto;padding:24px 20px 60px}
@@ -79,6 +79,12 @@ td.acts button{padding:4px 9px;font-size:12px;margin-left:4px}
 .pill.good{background:var(--tint);color:var(--good)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}
 .strip{width:145px;height:13px;background:#101713;border-radius:3px;overflow:hidden}
 .strip i{display:block;height:100%;background:repeating-linear-gradient(90deg,#32cb77 0 5px,#299459 5px 6px)}
+.strip.back i{background:repeating-linear-gradient(90deg,#ff9a3d 0 5px,#c9691a 5px 6px)}
+.pill.back{background:var(--back-tint);color:var(--back)}
+.pill.d1{background:var(--d1);color:var(--d1-ink)}.pill.d2{background:var(--d2);color:var(--d2-ink)}.pill.d3{background:var(--d3);color:var(--d3-ink)}
+tr.back td:first-child{box-shadow:inset 4px 0 var(--back)}
+td.name .tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
+#key{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
 .strip.wait{background:none;border:1px dashed var(--soft)}
 .days{display:flex;gap:2px}
 .days i{width:9px;height:18px;border-radius:2px;background:var(--idle)}
@@ -139,7 +145,7 @@ td.acts button{padding:4px 9px;font-size:12px;margin-left:4px}
 <section class="card">
   <div class="tabs" role="tablist" id="tabs"></div>
   <div class="tools">
-    <input id="search" type="search" placeholder="在列表中查找" aria-label="在列表中查找">
+    <input id="search" type="search" placeholder="查找节点或订阅" aria-label="在列表中查找">
     <span id="count" class="soft"></span>
     <span class="space"></span>
     <label class="check" id="dailyBox" hidden><input type="checkbox" id="daily">每天自动测一次（需保持本程序打开）</label>
@@ -147,6 +153,10 @@ td.acts button{padding:4px 9px;font-size:12px;margin-left:4px}
     <a id="csv" href="/export?format=csv" download>导出 CSV</a>
   </div>
   <p id="oldNote" hidden></p>
+  <p id="key" class="soft" hidden>
+    <span><span class="pill back">找回</span> 这次订阅里没有，用以前的记录补测成功</span>
+    <span><span class="pill d1">2–3 天</span> <span class="pill d2">4–6 天</span> <span class="pill d3">7 天以上</span> 累计有几天测通过，颜色越深越久</span>
+  </p>
   <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
   <p class="empty" id="empty" hidden></p>
   <div class="pager" id="pager"><button id="prev" type="button">上一页</button><span id="page"></span><button id="next" type="button">下一页</button></div>
@@ -284,7 +294,7 @@ function drawRun(){
   cell.title=now.slice(-15).map(r=>r.address+':'+r.port+'  '+(r.name||'')).join('\n');
  });
  const waiting=all.filter(r=>r.state==='等待复验').length;
- $('#s1').textContent=(info.round===2?'第二轮：只重测第一轮没过的 ':'')+(info.reused?'沿用旧结果 '+num(info.reused)+' 个':'')+(info.added>0?' 途中新增 '+num(info.added)+' 个':'');
+ $('#s1').textContent=(info.round===2?'第二轮：只重测第一轮没过的 ':'')+(info.reused?'沿用旧结果 '+num(info.reused)+' 个':'')+(info.added>0?' 途中新增 '+num(info.added)+' 个':'')+(info.saved>0?' 其中补测以前可用、这次没抓到的 '+num(info.saved)+' 个':'');
  $('#s2').textContent=!info.retry?'':info.round===1?'暂时刷下 '+num(info.retry)+' 个，第二轮再给一次机会':info.round===2?'两轮合计的测试次数':'';
  $('#s3').textContent='';$('#s4').textContent=(running&&waiting?waiting+' 个在排队 · ':'')+'隔 1 分钟再开一次，成功才亮绿灯';$('#stage3').hidden=$('#stage4').hidden=mode==='quick';
 }
@@ -300,7 +310,18 @@ function star(r,on){
  const b=el('button',{type:'button',className:'star'+(on?' on':''),textContent:on?'★':'☆',title:on?'取消收藏':'收藏：订阅里没了也会保留',onclick:()=>keep(r.node_key,!on)});
  b.setAttribute('aria-label',b.title);return b;
 }
-function nameCell(r){return el('td',{className:'name',title:r.name||''},el('div',{textContent:r.name||'未命名'}),el('small',{textContent:r.address+':'+r.port}))}
+function nameCell(r){
+ const group=groups[r.node_key], cell=el('td',{className:'name',title:(r.name||'')+(group?'\n订阅：'+group:'')},el('div',{textContent:r.name||'未命名'}),el('small',{textContent:r.address+':'+r.port}));
+ if(group||r.saved)cell.append(el('small',{textContent:(r.saved?'原订阅：':'订阅：')+(group||'没有记录')}));
+ return cell;
+}
+// How many separate days this node has worked, from the long-term record.
+function dayTag(r){
+ const h=history.get(r.node_key);
+ if(!h||h.good_days<2)return null;
+ const n=h.good_days, stable=h.level==='长期稳定';
+ return el('span',{className:'pill '+(n>=7||stable?'d3':n>=4?'d2':'d1'),textContent:(stable?'长期稳定 ':'可用 ')+n+' 天',title:'测过 '+h.tested_days+' 天，其中 '+n+' 天可用；从第一次到最近一次可用相隔 '+h.span+' 天'});
+}
 function actions(r){
  return el('td',{className:'acts'},
   el('button',{type:'button',textContent:'重测',disabled:running,onclick:()=>start({scope:'ids',ids:[r.id]})}),
@@ -316,9 +337,9 @@ function drawHead(){
   return el('th',{},el('button',{type:'button',textContent:name+mark,onclick(){sort=[key,sort&&sort[0]===key?-sort[1]:1];page=0;draw()}}));
  })));
 }
-let fastest=1;
+let fastest=1, history=new Map(), longAt=0, groups={};
 function strip(r){
- const good=GOOD.includes(r.state), fail=FAIL.includes(r.state), box=el('div',{className:'strip'+(good||fail?'':' wait')});
+ const good=GOOD.includes(r.state), fail=FAIL.includes(r.state), box=el('div',{className:'strip'+(good||fail?'':' wait')+(r.saved?' back':'')});
  box.title=good?'已两次打开网页，越长越快':fail?'不通':REACH.includes(r.state)?'网站有正常回应，但它拒绝自动浏览器，网页本身没有确认':'还没有确认接通';
  box.setAttribute('role','img');box.setAttribute('aria-label',box.title);
  if(good)box.append(el('i',{style:'width:'+Math.max(8,100*fastest/Math.max(1,r.ms))+'%'}));
@@ -328,10 +349,12 @@ function runRow(r){
  const cls=GOOD.includes(r.state)||REACH.includes(r.state)?'good':UNSURE.includes(r.state)?'warn':FAIL.includes(r.state)?'bad':'';
  const why=[r.reason,r.excerpt].filter(Boolean).join(' · ');
  const state=el('td',{},el('span',{className:'pill '+cls,textContent:r.state}));
- if(GOOD.includes(r.state)&&r.ms>SLOW)state.append(' ',el('span',{className:'pill warn',textContent:'较慢',title:'能用，但第一次打开这个网站超过 '+SLOW/1000+' 秒'}));
+ if(GOOD.includes(r.state)&&r.ms>SLOW)state.append(' ',el('span',{className:'pill',textContent:'较慢',title:'能用，但第一次打开这个网站超过 '+SLOW/1000+' 秒'}));
  if(why)state.append(el('small',{style:'display:block',textContent:why}));
  if(r.old)state.append(el('small',{style:'display:block',textContent:'以前的结果'}));
- return el('tr',{className:r.old?'old':''},el('td',{},star(r,r.tracked)),nameCell(r),el('td',{},strip(r)),state,
+ const name=nameCell(r), tags=[r.saved&&GOOD.includes(r.state)?el('span',{className:'pill back',textContent:'找回',title:'这次订阅里没有它，用以前的记录补测'}):null,dayTag(r)].filter(Boolean);
+ if(tags.length)name.append(el('div',{className:'tags'},...tags));
+ return el('tr',{className:(r.old?'old ':'')+(r.saved&&GOOD.includes(r.state)?'back':'')},el('td',{},star(r,r.tracked)),name,el('td',{},strip(r)),state,
   el('td',{className:'num',textContent:r.udp?'UDP':ms(r.tcp_ms)}),el('td',{className:'num',textContent:ms(r.quick)}),
   el('td',{className:'num',textContent:ms(r.ms)}),
   el('td',{className:'num soft',textContent:r.tested_at?ago(r.tested_at)+(r.reused?'（沿用）':''):'—'}),actions(r));
@@ -354,7 +377,7 @@ function visible(){
  const word=$('#search').value.trim().toLowerCase();
  const test=TABS.find(t=>t[0]===tab)[2];
  let list=tab==='long'?[...long]:[...[...rows.values()].filter(test),...oldRows(test)];
- if(word)list=list.filter(r=>(r.name+' '+r.address).toLowerCase().includes(word));
+ if(word)list=list.filter(r=>(r.name+' '+r.address+' '+(groups[r.node_key]||'')).toLowerCase().includes(word));
  const order=sort||(tab==='long'?null:tab==='good'?['ms',1]:['check','reach'].includes(tab)?['quick',1]:['tcp_ms',1]);
  if(order){const [k,d]=order;list.sort((a,b)=>{const x=a[k],y=b[k];if(x==null||y==null)return (x==null)-(y==null);return d*(typeof x==='number'?x-y:String(x).localeCompare(y,'zh-CN'))})}
  return tab==='long'?list:[...list.filter(r=>!r.old),...list.filter(r=>r.old)];
@@ -369,6 +392,7 @@ function draw(){
  const stale=tab!=='long'&&list.some(r=>r.old);
  $('#oldNote').hidden=!stale;
  $('#oldNote').textContent='灰色的是以前的结果'+'：'+(list.find(r=>r.old)?.target||'')+'，'+when(list.reduce((t,r)=>r.old?Math.max(t,r.tested_at||0):t,0))+'。重新测到后会换成新结果并恢复颜色。';
+ $('#key').hidden=tab!=='good'||!list.length;
  $('#count').textContent=list.length?list.length+' 个':'';
  $('#empty').hidden=list.length>0;
  $('#empty').textContent=tab==='long'?'还没有测通过的节点。每测一次都会累积记录，跨 14 天、8 个以上不同日子仍稳定的会自动收藏。'
@@ -381,8 +405,9 @@ $('#search').oninput=()=>{page=0;draw()};
 $('#daily').onchange=async e=>{try{await post('/daily',{enabled:e.target.checked});toast(e.target.checked?'已开启每日自动测试':'已关闭每日自动测试')}catch{e.target.checked=!e.target.checked;toast('设置失败')}};
 
 async function loadLong(){
+ const names=await fetch('/groups').catch(()=>null);if(names?.ok)groups=await names.json();
  const d=await (await fetch('/tracked')).json();
- long=d.nodes;today=d.today;$('#daily').checked=d.daily;
+ long=d.nodes;today=d.today;history=new Map(long.map(r=>[r.node_key,r]));longAt=Date.now();$('#daily').checked=d.daily;
 }
 async function refresh(){
  const res=await fetch(`/state?since=${since}&generation=${generation}`);if(!res.ok)throw Error();
@@ -398,7 +423,7 @@ async function refresh(){
  if(d.error)$('#msg').textContent=d.error;
  if(!(d.app>=5)){$('#msg').textContent='程序还是旧版在运行：请关掉它，重新双击 start.cmd，再刷新本页。';$('#start').disabled=$('#tracked').disabled=true;return}
  $('#start').disabled=$('#tracked').disabled=running;$('#stop').disabled=!running;
- if(was&&!running)await loadLong();
+ if(was&&!running||running&&Date.now()-longAt>20000&&d.rows.some(r=>GOOD.includes(r.state)))await loadLong();
  if(d.full||d.rows.length||running||was)draw();
 }
 const GONE='程序已经退出，下面是退出前的内容。双击 start.cmd 重新打开，本页会自动恢复。';
